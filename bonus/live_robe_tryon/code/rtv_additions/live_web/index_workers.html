@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTV Live Try-On</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0c0f; --panel: #14161b; --panel2: #1b1e25; --line: #272b35;
+    --text: #e9ebf1; --muted: #8e96a8; --accent: #7aa7ff; --good: #4cc38a; --warn: #f0b44c; --bad: #ef6a6a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; overflow: hidden; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+
+  #stage { position: relative; flex: 1; min-width: 0; background: #000; }
+  #out { display: block; width: 100%; height: 100%; object-fit: contain; }
+  #pip { position: absolute; right: 14px; bottom: 14px; width: 110px; aspect-ratio: 9 / 16; display: none;
+         border: 1px solid #ffffff40; border-radius: 6px; background: #000; }
+  #banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 28px);
+            display: none; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line);
+            background: rgba(20, 22, 27, .9); font-size: 13px; text-align: center; }
+  #banner.warn { border-color: #f0b44c66; } #banner.bad { border-color: #ef6a6a88; color: #ffd0d0; }
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+             background: radial-gradient(ellipse at center, #11131acc, #0b0c0f); }
+  #overlay .box { max-width: 540px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+  #overlay h2 { margin: 0 0 8px; font-size: 19px; }
+  #overlay p { margin: 8px 0; color: var(--muted); }
+  #overlay p b { color: var(--text); font-weight: 600; }
+  #overlay button { margin-top: 10px; }
+  code.cmd { display: block; margin: 8px 0; padding: 8px 10px; overflow-x: auto; white-space: nowrap; user-select: all;
+             border: 1px solid var(--line); border-radius: 8px; background: #0b0c0f; color: var(--text);
+             font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  aside { width: 300px; flex: none; display: flex; flex-direction: column; overflow-y: auto;
+          border-left: 1px solid var(--line); background: var(--panel); }
+  aside section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  aside section:last-child { border-bottom: 0; }
+  h1 { margin: 0; font-size: 16px; font-weight: 650; }
+  .sub { display: flex; align-items: center; gap: 7px; margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+  .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--muted); }
+  .dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  button.primary { width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--accent); color: #0b1020;
+                   font: 650 14px/1 inherit; font-family: inherit; cursor: pointer; }
+  button.primary.stop { border: 1px solid var(--line); background: var(--panel2); color: var(--text); }
+  aside button.primary { margin-top: 12px; }
+  .label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;
+           color: var(--muted); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .label .hint { letter-spacing: 0; text-transform: none; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .g { position: relative; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; cursor: pointer;
+       border: 2px solid transparent; border-radius: 8px; background: #fff; color: #333; font: inherit; }
+  .g img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .g.text { background: var(--panel2); color: var(--muted); font-size: 12.5px; }
+  .g.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #7aa7ff40; }
+  .g.err { border-color: var(--bad); }
+  .g .n { position: absolute; top: 3px; left: 3px; min-width: 16px; padding: 0 4px; border-radius: 4px;
+          background: #000a; color: #fff; font-size: 11px; line-height: 16px; }
+  .g .tag { position: absolute; left: 3px; right: 3px; bottom: 3px; border-radius: 4px; background: #000a; color: #fff;
+            font-size: 10px; line-height: 15px; text-align: center; }
+  .g.pending::after { content: ""; position: absolute; inset: 0; width: 26px; height: 26px; margin: auto; border-radius: 50%;
+                      border: 3px solid #ffffff99; border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; }
+  select { max-width: 170px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+           background: var(--panel2); color: var(--text); font: inherit; }
+  label.check { display: flex; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .stats b { display: block; font-size: 19px; font-variant-numeric: tabular-nums; }
+  .stats span { color: var(--muted); font-size: 11px; }
+  .tips { color: var(--muted); font-size: 12.5px; }
+  .tips p { margin: 0 0 7px; }
+  kbd { padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
+        background: var(--panel2); color: var(--text); font-size: 11px; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    aside { width: 100%; height: 46%; border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<main id="stage">
+  <canvas id="out" width="576" height="1024"></canvas>
+  <canvas id="pip" width="144" height="256" title="What the camera sends"></canvas>
+  <div id="banner"></div>
+  <div id="overlay"><div class="box" id="overlayBox"></div></div>
+</main>
+
+<aside>
+  <section>
+    <h1>RTV Live Try-On</h1>
+    <div class="sub"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span></div>
+    <button class="primary" id="startBtn" data-action="toggle">Start camera</button>
+  </section>
+
+  <section>
+    <div class="label">Garment <span class="hint">keys <kbd>0</kbd>–<kbd>8</kbd></span></div>
+    <div class="grid" id="garments"></div>
+  </section>
+
+  <section>
+    <div class="label">Camera <span class="hint" id="camInfo"></span></div>
+    <div class="row"><span>Device</span><select id="camera"><option value="">Default camera</option></select></div>
+    <div class="row"><span>Rotate</span>
+      <select id="rotate">
+        <option value="0">None</option>
+        <option value="90">90° clockwise</option>
+        <option value="270">90° anticlockwise</option>
+      </select>
+    </div>
+    <label class="check"><input type="checkbox" id="mirror" checked> Mirror image</label>
+    <label class="check" title="Keeps one more frame queued on the server than it can work on at once: a few more frames per second, more delay"><input type="checkbox" id="morefps"> Higher frame rate (more delay)</label>
+    <label class="check"><input type="checkbox" id="showpip"> Show raw camera preview</label>
+  </section>
+
+  <section>
+    <div class="stats">
+      <div><b id="fps">–</b><span>frames / s</span></div>
+      <div><b id="rtt">–</b><span>delay ms</span></div>
+      <div><b id="gpu">–</b><span>GPU ms</span></div>
+    </div>
+  </section>
+
+  <section class="tips">
+    <p>Stand 1.5–2 m from the camera with your head and upper body in the frame, facing it.</p>
+    <p>Garments marked <b>full body</b> (coat, han) need your whole body in view.</p>
+    <p>RTV draws the garment over your clothes, so plain, fitted clothing works best.</p>
+    <p><kbd>F</kbd> or double-click the picture for full screen.</p>
+  </section>
+</aside>
+
+<script>
+'use strict';
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const out = $('out'), octx = out.getContext('2d');
+  const pip = $('pip'), pctx = pip.getContext('2d');
+  const cap = document.createElement('canvas');       // the frame that is sent: portrait 9:16
+  cap.width = 576; cap.height = 1024;
+  const cctx = cap.getContext('2d', { alpha: false });
+  const video = document.createElement('video');
+  video.muted = true; video.playsInline = true;
+
+  const S = {
+    ws: null, garments: [], status: null, sshHint: '',
+    stream: null, running: false, firstStart: true,
+    inflight: 0, encoding: false, nextId: 1, sentAt: new Map(), lastShown: 0, lastSent: 0, pumpTimer: 0,
+    frames: 0, statsT0: performance.now(), rtt: null, gpu: null,
+  };
+
+  // ---------- settings, remembered between visits ----------
+  const saved = JSON.parse(localStorage.getItem('rtv-live') || '{}');
+  for (const id of ['rotate', 'mirror', 'morefps', 'showpip']) {
+    if (!(id in saved)) continue;
+    if ($(id).type === 'checkbox') $(id).checked = saved[id]; else $(id).value = saved[id];
+  }
+  function saveSettings() {
+    const s = { camera: $('camera').value };
+    for (const id of ['rotate', 'mirror', 'morefps', 'showpip']) s[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+    localStorage.setItem('rtv-live', JSON.stringify(s));
+  }
+  // Frames the server can work on at once (its status says): one per worker process for tops,
+  // one for the full-body garments, which need their frames in order. Queuing one more adds a
+  // little throughput and some delay.
+  const slots = () => Math.max(1, (S.status && S.status.slots) || 1);
+  const maxInflight = () => slots() + ($('morefps').checked ? 1 : 0);
+  const applyPip = () => { pip.style.display = $('showpip').checked ? 'block' : 'none'; };
+  applyPip();
+
+  // ---------- overlay and banner ----------
+  function overlay(html) { $('overlayBox').innerHTML = html; $('overlay').style.display = 'flex'; }
+  function hideOverlay() { $('overlay').style.display = 'none'; }
+  function banner(text, kind) {
+    const b = $('banner');
+    b.style.display = text ? 'block' : 'none';
+    b.textContent = text || '';
+    b.className = kind || '';
+  }
+  const startHtml = () => `
+    <h2>Live virtual try-on</h2>
+    <p>Your webcam picture is sent to the GPU server, which draws the selected garment onto you and sends the picture back.</p>
+    <p>Stand <b>1.5–2 m</b> from the camera so your head and upper body are in view.</p>
+    <button class="primary" data-action="start">Start camera</button>`;
+
+  function insecureHelp() {
+    const port = location.port || (location.protocol === 'https:' ? '443' : '80');
+    const hint = S.sshHint || `ssh -N -L ${port}:127.0.0.1:${port} <user>@<server>`;
+    overlay(`
+      <h2>The browser is blocking the camera here</h2>
+      <p>Browsers only allow the camera on <b>https://</b> pages or on <b>http://localhost</b>.
+         This page was opened as <b>${esc(location.origin)}</b>.</p>
+      <p>Fix: on this computer, run the command below in a terminal and leave it open,
+         then open <b>http://localhost:${esc(port)}</b>.</p>
+      <code class="cmd">${esc(hint)}</code>
+      <p>Or restart the server with <b>--https</b> and open <b>https://${esc(location.hostname)}:${esc(port)}</b>.</p>`);
+  }
+
+  function cameraError(e) {
+    const name = e && e.name;
+    let why = `${esc(name || 'Error')}: ${esc((e && e.message) || e)}`;
+    if (name === 'NotAllowedError') why = 'Camera permission was denied. Allow the camera for this page (the camera icon in the address bar), then press Start again.';
+    else if (name === 'NotFoundError' || name === 'OverconstrainedError') why = 'No camera was found on this computer. Plug one in, or pick another device in the Camera list.';
+    else if (name === 'NotReadableError') why = 'The camera is in use by another program (Zoom, Teams, OBS, another tab…). Close it and press Start again.';
+    overlay(`<h2>Could not open the camera</h2><p>${why}</p><button class="primary" data-action="start">Try again</button>`);
+  }
+
+  // ---------- connection ----------
+  function setConn(text, kind) { $('connText').textContent = text; $('connDot').className = 'dot ' + (kind || ''); }
+
+  function connect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws.binaryType = 'arraybuffer';
+    S.ws = ws;
+    setConn('Connecting…', 'warn');
+    ws.onopen = () => { S.inflight = 0; S.sentAt.clear(); pump(); };
+    ws.onclose = () => {
+      if (S.ws === ws) S.ws = null;
+      S.inflight = 0;
+      setConn('Disconnected from the server, retrying…', 'bad');
+      setTimeout(connect, 1500);
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') onMessage(JSON.parse(ev.data));
+      else onFrame(ev.data);
+    };
+  }
+
+  function onMessage(m) {
+    if (m.type === 'hello') {
+      S.garments = m.garments || [];
+      S.sshHint = m.ssh_hint || '';
+      if (m.frame) { cap.width = m.frame[0]; cap.height = m.frame[1]; }
+      buildGrid();
+    } else if (m.type === 'status') {
+      S.status = m;
+      renderStatus();
+    } else if (m.type === 'error') {
+      banner(m.message, 'bad');
+    }
+  }
+
+  // ---------- garments ----------
+  function buildGrid() {
+    const grid = $('garments');
+    grid.innerHTML = '';
+    grid.appendChild(tile(null, 0));
+    S.garments.forEach((g, i) => grid.appendChild(tile(g, i + 1)));
+    renderStatus();
+  }
+
+  function tile(g, n) {
+    const b = document.createElement('button');
+    b.className = 'g';
+    b.dataset.key = g ? g.key : '';
+    b.title = g ? `${g.label}${g.kind === 'loose' ? ' (full-body garment)' : ''}  [key ${n}]` : 'No garment  [key 0]';
+    if (g && g.thumb) {
+      const img = new Image();
+      img.src = g.thumb; img.alt = g.label; img.loading = 'lazy';
+      b.appendChild(img);
+    } else {
+      b.classList.add('text');
+      b.appendChild(document.createTextNode(g ? g.label : 'None'));
+    }
+    const num = document.createElement('span');
+    num.className = 'n'; num.textContent = n;
+    b.appendChild(num);
+    if (g && g.kind === 'loose') {
+      const tag = document.createElement('span');
+      tag.className = 'tag'; tag.textContent = 'full body';
+      b.appendChild(tag);
+    }
+    b.addEventListener('click', () => select(g ? g.key : null));
+    return b;
+  }
+
+  function select(key) {
+    if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(JSON.stringify({ type: 'select', garment: key }));
+    if (S.status) { S.status = { ...S.status, requested: key }; renderStatus(); }
+  }
+
+  function renderStatus() {
+    const st = S.status;
+    const requested = st ? st.requested : null;
+    for (const el of document.querySelectorAll('.g')) {
+      const key = el.dataset.key || null;
+      el.classList.toggle('sel', key === (requested ?? null));
+      el.classList.toggle('pending', !!st && key !== null && key === st.pending);
+      el.classList.toggle('err', !!st && key !== null && !!(st.errors || {})[key]);
+    }
+    if (!S.ws) return;
+    if (!st || !st.ready) {
+      setConn(st && st.error ? 'Connected · models failed to load' : 'Connected · loading models…', st && st.error ? 'bad' : 'warn');
+      banner(st && st.error ? `The models failed to load: ${st.error}`
+                            : 'Loading the try-on models on the GPU… your camera is shown unchanged meanwhile.',
+             st && st.error ? 'bad' : 'warn');
+      return;
+    }
+    setConn('Connected · ready', 'good');
+    const g = S.garments.find((x) => x.key === (st.pending || requested));
+    const err = requested && (st.errors || {})[requested];
+    if (err) banner(`Could not load ${requested}: ${err}`, 'bad');
+    else if (st.pending) banner(`Loading ${g ? g.label : st.pending}…${g && g.kind === 'loose' ? ' (the first time takes a few seconds)' : ''}`, 'warn');
+    else if (g && g.kind === 'loose' && S.running) banner('Full-body garment: step back so your whole body is in view.');
+    else banner('');
+  }
+
+  // ---------- camera ----------
+  async function listCameras() {
+    const sel = $('camera');
+    const current = S.stream ? S.stream.getVideoTracks()[0].getSettings().deviceId : saved.camera;
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    sel.innerHTML = '';
+    cams.forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId; o.textContent = d.label || `Camera ${i + 1}`;
+      o.selected = d.deviceId === current;
+      sel.appendChild(o);
+    });
+    if (!cams.length) sel.innerHTML = '<option value="">No camera found</option>';
+  }
+
+  async function startCamera() {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { insecureHelp(); return; }
+    stopCamera(false);
+    const constraints = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+    const id = $('camera').value || saved.camera;
+    if (id) constraints.deviceId = { ideal: id };
+    try {
+      S.stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+    } catch (e) { cameraError(e); return; }
+    video.srcObject = S.stream;
+    try { await video.play(); } catch (e) { /* a muted inline video may still be starting */ }
+    S.running = true;
+    $('startBtn').textContent = 'Stop camera';
+    $('startBtn').classList.add('stop');
+    hideOverlay();
+    listCameras().then(saveSettings);
+    const s = S.stream.getVideoTracks()[0].getSettings();
+    $('camInfo').textContent = s.width ? `${s.width}×${s.height}` : '';
+    if (S.firstStart && S.garments.length && !(S.status && S.status.requested)) select(S.garments[0].key);
+    S.firstStart = false;
+    renderStatus();
+    pump();
+  }
+
+  function stopCamera(showStart = true) {
+    S.running = false;
+    if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+    S.stream = null;
+    video.srcObject = null;
+    $('startBtn').textContent = 'Start camera';
+    $('startBtn').classList.remove('stop');
+    $('camInfo').textContent = '';
+    if (showStart) overlay(startHtml());
+    renderStatus();
+  }
+
+  // ---------- frame loop ----------
+  // Crop the camera picture to a centred 9:16 portrait (after the optional rotation) and mirror it,
+  // the same preparation rtl_demo.py does before handing a frame to RTV.
+  function drawCapture() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const rot = +$('rotate').value;
+    const rw = rot % 180 ? vh : vw, rh = rot % 180 ? vw : vh;
+    const scale = Math.max(cap.width / rw, cap.height / rh);
+    cctx.setTransform(1, 0, 0, 1, cap.width / 2, cap.height / 2);
+    if ($('mirror').checked) cctx.scale(-1, 1);
+    cctx.scale(scale, scale);
+    cctx.rotate((rot * Math.PI) / 180);
+    cctx.drawImage(video, -vw / 2, -vh / 2, vw, vh);
+    cctx.setTransform(1, 0, 0, 1, 0, 0);
+    if ($('showpip').checked) pctx.drawImage(cap, 0, 0, pip.width, pip.height);
+  }
+
+  function pump() {
+    const ws = S.ws;
+    if (!S.running || S.encoding || S.inflight >= maxInflight()) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN || video.readyState < 2 || !video.videoWidth) return;
+    // With several frames in flight, space them evenly over one round trip so the results come
+    // back at a steady rhythm instead of in bunches.
+    const gap = S.inflight && S.rtt != null ? S.rtt / maxInflight() : 0;
+    const wait = S.lastSent + gap - performance.now();
+    if (wait > 0) {
+      if (!S.pumpTimer) S.pumpTimer = setTimeout(() => { S.pumpTimer = 0; pump(); }, wait);
+      return;
+    }
+    S.encoding = true;
+    S.lastSent = performance.now();
+    drawCapture();
+    cap.toBlob((jpeg) => {
+      S.encoding = false;
+      if (!jpeg || !S.running || ws !== S.ws || ws.readyState !== WebSocket.OPEN) return;
+      const id = S.nextId++;
+      const head = new ArrayBuffer(4);
+      new DataView(head).setUint32(0, id, true);
+      S.sentAt.set(id, performance.now());
+      S.inflight++;
+      ws.send(new Blob([head, jpeg]));
+      pump();
+    }, 'image/jpeg', 0.85);
+  }
+  setInterval(pump, 20);  // safety net; frames are normally requested as soon as one comes back
+
+  async function onFrame(buf) {
+    const view = new DataView(buf);
+    const id = view.getUint32(0, true), gpuMs = view.getFloat32(4, true);
+    const sentAt = S.sentAt.get(id);
+    S.sentAt.delete(id);
+    S.inflight = Math.max(0, S.inflight - 1);
+    pump();
+    if (buf.byteLength <= 8 || !S.running) return;  // the server could not process this frame
+    let bitmap;
+    try { bitmap = await createImageBitmap(new Blob([new Uint8Array(buf, 8)], { type: 'image/jpeg' })); }
+    catch (e) { return; }
+    if (id < S.lastShown) { bitmap.close(); return; }
+    S.lastShown = id;
+    if (out.width !== bitmap.width || out.height !== bitmap.height) { out.width = bitmap.width; out.height = bitmap.height; }
+    octx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const now = performance.now();
+    if (sentAt) S.rtt = S.rtt == null ? now - sentAt : S.rtt * 0.85 + (now - sentAt) * 0.15;
+    if (gpuMs > 0) S.gpu = S.gpu == null ? gpuMs : S.gpu * 0.85 + gpuMs * 0.15;
+    S.frames++;
+  }
+
+  setInterval(() => {
+    const now = performance.now();
+    $('fps').textContent = S.running ? (S.frames * 1000 / (now - S.statsT0)).toFixed(1) : '–';
+    $('rtt').textContent = S.running && S.rtt != null ? Math.round(S.rtt) : '–';
+    $('gpu').textContent = S.running && S.gpu != null ? Math.round(S.gpu) : '–';
+    S.frames = 0; S.statsT0 = now;
+  }, 1000);
+
+  // ---------- controls ----------
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else $('stage').requestFullscreen().catch(() => {});
+  }
+
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-action]');
+    if (!a) return;
+    if (a.dataset.action === 'start') startCamera();
+    else if (a.dataset.action === 'toggle') { if (S.running) stopCamera(); else startCamera(); }
+  });
+  $('camera').addEventListener('change', () => { saveSettings(); if (S.running) startCamera(); });
+  for (const id of ['rotate', 'mirror', 'morefps', 'showpip']) $(id).addEventListener('change', () => { saveSettings(); applyPip(); });
+  $('stage').addEventListener('dblclick', toggleFullscreen);
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || ['SELECT', 'INPUT'].includes(e.target.tagName)) return;
+    if (/^[0-9]$/.test(e.key)) {
+      const n = +e.key;
+      if (n === 0) select(null);
+      else if (S.garments[n - 1]) select(S.garments[n - 1].key);
+    } else if (e.key === 'f' || e.key === 'F') {
+      toggleFullscreen();
+    }
+  });
+
+  if (!window.isSecureContext) insecureHelp(); else overlay(startHtml());
+  connect();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{
+ "what": "choosing stage 2's copy weight on the 100 validation people only: from stage A after 20 passes, 400 steps of stage B (batch 4) per setting; lowest LPIPS wins",
+ "start": {
+  "ssim": 0.8927885293960571,
+  "lpips": 0.15106338262557983,
+  "copy_weight": 0.5090583503246308
+ },
+ "runs": {
+  "0.1": {
+   "ssim": 0.896258533000946,
+   "lpips": 0.148115336894989,
+   "copy_weight": 0.4624422281980515
+  },
+  "1.0": {
+   "ssim": 0.8921494483947754,
+   "lpips": 0.13517163693904877,
+   "copy_weight": 0.7452918767929078
+  },
+  "3.0": {
+   "ssim": 0.8862884044647217,
+   "lpips": 0.13005761802196503,
+   "copy_weight": 0.8640279054641724
+  }
+ },
+ "chosen": "3.0"
+}

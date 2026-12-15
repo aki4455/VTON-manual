@@ -1,0 +1,26 @@
+# Python 3.11 (conda env vtongen). PyTorch wheels: --extra-index-url https://download.pytorch.org/whl/cu126
+# MediaPipe on a headless Linux server also needs: conda install -c conda-forge libgles
+# python-pptx / python-docx / defusedxml are only for the slides and the report (steps 9 and 10).
+accelerate==1.16.0
+defusedxml
+diffusers @ git+https://github.com/huggingface/diffusers.git@14f482c30c91021cc0e363a0a17a115b44972aee
+gradio==6.33.0
+huggingface_hub==2.4.0
+matplotlib==3.11.2
+mediapipe==1.4.0
+numpy==2.4.6
+opencv-contrib-python==5.1.0.95
+opencv-python-headless==5.1.0.95
+pandas==3.1.2
+pillow==13.0.0
+pyarrow==26.0.1
+python-docx==1.2.0
+python-pptx==1.0.2
+safetensors==0.8.0
+scikit-image==0.26.0
+scipy==1.17.1
+torch==2.7.0+cu126
+torch_fidelity==0.4.0
+torchmetrics==1.9.0
+torchvision==0.22.0+cu126
+transformers==5.24.0

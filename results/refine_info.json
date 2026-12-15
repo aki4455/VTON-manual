@@ -1,0 +1,44 @@
+{
+ "params": 22501956,
+ "n_train": 1632,
+ "n_val": 100,
+ "stages": {
+  "A": {
+   "w_copy": 0.1,
+   "kept_epoch": 50,
+   "kept": "last",
+   "epochs": 50,
+   "iterations": 10200,
+   "minutes": 99.68333333333334,
+   "val_l1_mask": 0.18114,
+   "val_ssim": 0.89739,
+   "val_ssim_start": 0.78145,
+   "sec_classical_median": 0.15615,
+   "sec_network_median": 0.0636,
+   "kept_val_l1_mask": 0.18114,
+   "kept_val_ssim": 0.89739
+  },
+  "B": {
+   "w_copy": 3.0,
+   "kept_epoch": 35,
+   "kept": "best",
+   "epochs": 50,
+   "iterations": 10200,
+   "minutes": 97.66666666666667,
+   "val_l1_mask": 0.18669,
+   "val_ssim": 0.88974,
+   "val_ssim_start": 0.89739,
+   "sec_classical_median": 0.16125,
+   "sec_network_median": 0.0308,
+   "kept_val_l1_mask": 0.18462,
+   "kept_val_ssim": 0.89037,
+   "kept_val_lpips": 0.11744
+  }
+ },
+ "train_hours": 3.289166666666667,
+ "sec_network_cpu4": 1.2001800537109375,
+ "val_classical": {
+  "l1_mask": 0.3451021820306778,
+  "ssim": 0.8416085243225098
+ }
+}

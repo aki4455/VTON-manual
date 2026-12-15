@@ -1,0 +1,26 @@
+# Not in git: the downloaded data and weights (scripts/00_download.py gets them) and the generated images.
+/data/
+/models/
+/runs/
+/results/cache/
+
+# Logs: only engine C's two training logs are kept (the figures, slides and report read them).
+/logs/*
+!/logs/refine_train_A.csv
+!/logs/refine_train_B.csv
+
+# Python and download caches
+__pycache__/
+*.py[cod]
+.cache/
+.ipynb_checkpoints/
+.gradio/
+
+# Editors, OS, open Office files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
+.~lock.*#
+report/STUDY_NOTES.md

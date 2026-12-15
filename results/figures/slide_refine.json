@@ -1,0 +1,8 @@
+{
+ "person": "07884_00",
+ "garment": "07884_00",
+ "lpips_classical": 0.15771794319152832,
+ "lpips_ours": 0.0885893702507019,
+ "share_better_than_classical": 0.9866666666666667,
+ "n_pairs": 300
+}

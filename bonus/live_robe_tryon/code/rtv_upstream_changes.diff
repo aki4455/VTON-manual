@@ -1,0 +1,154 @@
+diff --git a/SMPL/my_bev.py b/SMPL/my_bev.py
+index 01322a7..bc52229 100644
+--- a/SMPL/my_bev.py
++++ b/SMPL/my_bev.py
+@@ -1,10 +1,24 @@
+ from bev import BEV
+ from bev.post_parser import denormalize_cam_params_to_trans, suppressing_redundant_prediction_via_projection, remove_outlier, body_mesh_projection2image
+ 
++# Bones of SMPL's skeleton (joint pairs: legs, spine, neck, arms), for the body's size (sum of their lengths).
++SIZE_BONES = [(1, 4), (2, 5), (4, 7), (5, 8), (0, 3), (3, 6), (6, 9), (9, 12), (12, 15), (16, 18), (17, 19), (18, 20),
++              (19, 21), (13, 16), (14, 17)]
++
++
+ class MyBEV(BEV):
+     def __init__(self, settings, fix_body=False):
+         super(MyBEV, self).__init__(settings)
+         self.fix_body = fix_body
++        # fix_body draws everyone with the same (average) body: a taller or bigger person got a garment smaller than
++        # them. With size_ref set (our garments: garment_fit.json in their folder), the fixed body is scaled by
++        # (this person's skeleton / the fixed body's) / size_ref, size_ref being that ratio for the person in the
++        # garment's training video: the garment keeps the size it had there relative to the person.
++        self.size_ref = None
++        self.size_smoothed = None
++        self.size_rate = 0.3  # per measurement: a new person is followed in about a second
++        self.size_every = 8  # frames between measurements (each costs a second body model, ~3 ms)
++        self.size_frames = 0
+ 
+     def forward(self, image, signal_ID=0, **kwargs):
+ 
+@@ -33,11 +47,18 @@ class MyBEV(BEV):
+             outputs.update({'cam_trans': denormalize_cam_params_to_trans(outputs['cam'])})
+ 
+         #print(outputs['smpl_betas'].dtype, outputs['smpl_betas'].shape)#torch.Size([1, 11]
++        own_betas = outputs['smpl_betas'].clone() if self.fix_body and self.size_ref else None
+         if self.fix_body:
+             outputs['smpl_betas'][:,10]=0
+             outputs['smpl_betas'][:, 0:4] = 0
+         if self.settings.calc_smpl:
+             verts, joints, face = self.smpl_parser(outputs['smpl_betas'], outputs['smpl_thetas'])
++            if own_betas is not None:  # (root-aligned: scaling keeps the pelvis where BEV put it)
++                if self.size_smoothed is None or self.size_frames % self.size_every == 0:
++                    self.size_scale(self.smpl_parser(own_betas, outputs['smpl_thetas'])[1], joints)
++                self.size_frames += 1
++                k = min(max(self.size_smoothed / self.size_ref, 0.85), 1.25)
++                verts, joints = verts * k, joints * k
+             outputs.update({'verts': verts, 'joints': joints, 'smpl_face': face})
+             if self.settings.render_mesh:
+                 meta_data['vertices'] = outputs['verts']
+@@ -49,4 +70,13 @@ class MyBEV(BEV):
+             outputs = remove_outlier(outputs, relative_scale_thresh=self.settings.relative_scale_thresh)
+         return outputs
+ 
++    def size_scale(self, own_joints, fixed_joints):
++        """Measures this person's skeleton against the fixed body's (see size_ref), smoothed over measurements."""
++        import torch
+ 
++        a = torch.tensor([b[0] for b in SIZE_BONES], device=own_joints.device)
++        b = torch.tensor([b[1] for b in SIZE_BONES], device=own_joints.device)
++        own = (own_joints[:, a] - own_joints[:, b]).norm(dim=-1).sum(-1)
++        fixed = (fixed_joints[:, a] - fixed_joints[:, b]).norm(dim=-1).sum(-1)
++        s = float((own / fixed.clamp(min=1e-6)).median())
++        self.size_smoothed = s if self.size_smoothed is None else self.size_smoothed + self.size_rate * (s - self.size_smoothed)
+diff --git a/VITON/viton_fullbody_seq.py b/VITON/viton_fullbody_seq.py
+index d9dc14e..40d1553 100644
+--- a/VITON/viton_fullbody_seq.py
++++ b/VITON/viton_fullbody_seq.py
+@@ -39,6 +39,11 @@ def make_pix2pix_model(name, input_nc=6, output_nc=4, model_name='pix2pixHD_RNN_
+     opt.isTrain = False
+     opt.model = model_name
+     opt.checkpoints_dir='./rtv_ckpts'
++    # Our models made with gen/tools/train_fullbody.py --skip have a generator with a skip path (RNNSkipGenerator);
++    # their folder says so in netG.txt.
++    netg_file = os.path.join(opt.checkpoints_dir, name, 'netG.txt')
++    if os.path.isfile(netg_file):
++        opt.netG = open(netg_file).read().strip()
+     opt.gpu_ids=''#load to cpu
+     model = create_model(opt)
+     # print(model)
+diff --git a/model/pix2pixHD/networks.py b/model/pix2pixHD/networks.py
+index 33e38b8..9e1fa59 100755
+--- a/model/pix2pixHD/networks.py
++++ b/model/pix2pixHD/networks.py
+@@ -37,6 +37,8 @@ def define_G(input_nc, output_nc, ngf, netG, n_downsample_global=3, n_blocks_glo
+         netG = GlobalGenerator(input_nc, output_nc, ngf, n_downsample_global, n_blocks_global, norm_layer)
+     elif netG == 'rnn':
+         netG = RNNGenerator(input_nc, output_nc, ngf, n_downsample_global, n_blocks_global, norm_layer)
++    elif netG == 'rnn_skip':  # ours (gen/tools/train_fullbody.py --skip)
++        netG = RNNSkipGenerator(input_nc, output_nc, ngf, n_downsample_global, n_blocks_global, norm_layer)
+     elif netG == 'dual':
+         netG = DualEncoderGenerator(input_nc, output_nc, n_downsample_global, n_blocks_global, norm_layer)
+     elif netG == 'global_mask':
+@@ -328,6 +330,49 @@ class RNNGenerator(nn.Module):
+ 
+ 
+ 
++class RNNSkipGenerator(RNNGenerator):
++    """RNNGenerator whose last layers also see its input pictures at full size: two 3x3 convolutions on (the decoder's
++    full-size features, the input) before the output layer. Fine detail of the input (the garment's texture drawn on
++    the body model) can reach the output through them, instead of only through the network's 1/8-size middle, where
++    it is lost. Starts as the RNNGenerator it is made from: the new convolutions pass the features on unchanged and
++    give the input 0 weight (identity_skip(); load the RNNGenerator's weights with strict=False)."""
++
++    def __init__(self, input_nc, output_nc, ngf=64, n_downsampling=3, n_blocks=9, norm_layer=nn.BatchNorm2d,
++                 padding_type='reflect'):
++        super(RNNSkipGenerator, self).__init__(input_nc, output_nc, ngf, n_downsampling, n_blocks, norm_layer,
++                                               padding_type)
++        self.skip = nn.Sequential(nn.Conv2d(ngf + input_nc, ngf, kernel_size=3, padding=1), nn.ReLU(True),
++                                  nn.Conv2d(ngf, ngf, kernel_size=3, padding=1), nn.ReLU(True))
++        self.identity_skip()
++
++    def identity_skip(self):
++        with torch.no_grad():
++            for conv in (self.skip[0], self.skip[2]):
++                conv.weight.zero_()
++                conv.bias.zero_()
++                k = torch.arange(conv.out_channels)
++                conv.weight[k, k, 1, 1] = 1.0  # the decoder's features (after a ReLU, so >= 0) pass unchanged
++
++    def decode(self, x2, input):
++        f = self.model_d[:3](x2)  # up to full size: ConvTranspose, norm, ReLU
++        return self.model_d[3:](self.skip(torch.cat([f, input.to(f.dtype)], 1)))  # output layer, tanh
++
++    def forward(self, input):
++        batch, length, channel, height, width = input.shape
++        input = input.view(batch * length, channel, height, width)
++        x = self.model_e(input)
++        _, c, h, w = x.shape
++        x2 = self.rnn_model(x.view(batch, length, c, h, w))
++        _, _, c, h, w = x2.shape
++        output = self.decode(x2.view(batch * length, c, h, w), input)
++        _, c, h, w = output.shape
++        return output.view(batch, length, c, h, w)
++
++    def inference_forward(self, input):
++        x2 = self.rnn_model.inference_forward(self.model_e(input))
++        return self.decode(x2, input)
++
++
+ class GlobalGenerator_Mask(nn.Module):
+     def __init__(self, input_nc, output_nc, ngf=64, n_downsampling=3, n_blocks=9, norm_layer=nn.BatchNorm2d,
+                  padding_type='reflect'):
+diff --git a/model/pix2pixHD/pix2pixHD_rnn_rgba.py b/model/pix2pixHD/pix2pixHD_rnn_rgba.py
+index 7725124..a4975b0 100755
+--- a/model/pix2pixHD/pix2pixHD_rnn_rgba.py
++++ b/model/pix2pixHD/pix2pixHD_rnn_rgba.py
+@@ -32,7 +32,7 @@ class Pix2PixHD_RNN_RGBA(Pix2PixHDModel):
+         #    netG_input_nc += 1
+         if self.use_features:
+             netG_input_nc += opt.feat_num
+-        self.netG = networks.define_G(netG_input_nc, opt.output_nc, opt.ngf, 'rnn',
++        self.netG = networks.define_G(netG_input_nc, opt.output_nc, opt.ngf, 'rnn_skip' if getattr(opt, 'netG', '') == 'rnn_skip' else 'rnn',
+                                       opt.n_downsample_global, opt.n_blocks_global, opt.n_local_enhancers,
+                                       opt.n_blocks_local, opt.norm, gpu_ids=self.gpu_ids)
+ 
